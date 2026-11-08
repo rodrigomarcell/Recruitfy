@@ -16,6 +16,25 @@ import httpx
 from .config import settings
 
 
+def _tls_verify():
+    """Usa o repositório de certificados do sistema operacional quando possível.
+
+    No Windows, antivírus e proxies corporativos costumam inspecionar HTTPS com
+    um certificado próprio, instalado no Windows mas desconhecido pelo Python.
+    O pacote `truststore` faz o Python confiar no mesmo repositório do sistema
+    (o mesmo que o navegador usa), sem desligar a verificação.
+    """
+    try:
+        import ssl
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        return True
+
+
+TLS_VERIFY = _tls_verify()
+
+
 class LLMError(RuntimeError):
     pass
 
@@ -34,7 +53,7 @@ class AnthropicClient(BaseLLM):
 
     async def chat(self, system, messages, max_tokens=1500, temperature=0.6):
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, verify=TLS_VERIFY) as client:
                 r = await client.post(
                     f"{self.base_url}/v1/messages",
                     headers={
@@ -73,7 +92,7 @@ class OpenAICompatClient(BaseLLM):
             "temperature": temperature,
         }
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, verify=TLS_VERIFY) as client:
                 r = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
         except httpx.HTTPError as e:
             raise LLMError(f"Falha de rede ao chamar {self.base_url} ({type(e).__name__}): {e}") from e

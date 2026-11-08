@@ -2,6 +2,7 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
 httpx>=0.27
+truststore>=0.9   # usa os certificados do sistema (antivírus/proxy no Windows)
 pydantic>=2.6
 pypdf>=4.0
 python-docx>=1.1
