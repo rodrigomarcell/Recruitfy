@@ -10,7 +10,7 @@ def _load_dotenv(path: Path) -> None:
     """Loader mínimo de .env, sem dependência extra."""
     if not path.exists():
         return
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -48,7 +48,10 @@ class Settings:
     llm_model: str = _env("LLM_MODEL", "")
     llm_api_key: str = _env("LLM_API_KEY", "")
     llm_base_url: str = _env("LLM_BASE_URL", "")
-    llm_timeout: float = float(_env("LLM_TIMEOUT", "120"))
+    llm_timeout: float = float(_env("LLM_TIMEOUT", "300"))
+    # Esforço de raciocínio para modelos que "pensam" (Gemini, o-series...):
+    # none | low | medium | high. Vazio = padrão do provedor. Só para LLM_PROVIDER=openai/ollama.
+    llm_reasoning_effort: str = _env("LLM_REASONING_EFFORT", "")
 
     # Entrevista
     interview_lang: str = _env("INTERVIEW_LANG", "pt-BR")  # pt-BR | en
@@ -60,7 +63,7 @@ class Settings:
     # Voz
     stt_model: str = _env("STT_MODEL", "small")  # tiny | base | small | medium | large-v3
     stt_device: str = _env("STT_DEVICE", "auto")  # auto | cpu | cuda
-    tts_engine: str = _env("TTS_ENGINE", "kokoro")  # kokoro | browser
+    tts_engine: str = _env("TTS_ENGINE", "browser")  # browser | kokoro
     tts_voice: str = _env("TTS_VOICE", "pf_dora")
     tts_speed: float = float(_env("TTS_SPEED", "1.0"))
     # Legenda ao vivo da sua fala (Web Speech API do Chrome/Edge; o áudio vai

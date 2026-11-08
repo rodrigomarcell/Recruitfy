@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -15,7 +18,15 @@ from .llm import LLMError, build_llm
 from .resume import extract_resume_text
 
 log = logging.getLogger("recruiter-sim")
-app = FastAPI(title="Recruiter Sim")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    threading.Thread(target=speech.warmup, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Recruiter Sim", lifespan=lifespan)
 
 
 @app.exception_handler(Exception)
@@ -59,6 +70,11 @@ def get_config():
     }
 
 
+@app.get("/api/status")
+def get_status():
+    return speech.STATUS
+
+
 @app.post("/api/session")
 async def start_session(
     resume: UploadFile = File(...),
@@ -84,6 +100,7 @@ async def start_session(
 @app.post("/api/session/{sid}/answer")
 async def answer(sid: str, audio: UploadFile | None = File(None), text: str = Form("")):
     s = _session(sid)
+    t0 = time.perf_counter()
     transcript = text.strip()
     if audio is not None:
         raw = await audio.read()
@@ -94,7 +111,10 @@ async def answer(sid: str, audio: UploadFile | None = File(None), text: str = Fo
             except Exception as e:  # noqa: BLE001
                 log.exception("falha na transcrição")
                 raise HTTPException(500, f"Falha na transcrição: {e}")
+    t1 = time.perf_counter()
     result = await interview.handle_answer(_llm(), s, transcript)
+    t2 = time.perf_counter()
+    print(f"[turno {s.current}/{s.num_questions}] transcrição {t1 - t0:.1f}s · LLM {t2 - t1:.1f}s", flush=True)
     return {"transcript": transcript, **result}
 
 
@@ -116,6 +136,8 @@ class SpeakIn(BaseModel):
 async def speak(body: SpeakIn):
     if settings.tts_engine != "kokoro":
         raise HTTPException(400, "TTS no servidor desativado (TTS_ENGINE=browser)")
+    if speech.STATUS["tts"].startswith("error"):
+        raise HTTPException(503, speech.STATUS["tts"])
     try:
         wav = await asyncio.to_thread(speech.synthesize_wav, body.text)
     except Exception as e:  # noqa: BLE001

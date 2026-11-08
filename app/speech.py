@@ -18,6 +18,28 @@ _stt_lock = threading.Lock()
 _tts_pipeline = None
 _tts_lock = threading.Lock()
 
+# Estado dos modelos de voz, exibido na tela inicial.
+STATUS = {"stt": "idle", "tts": "idle"}
+
+
+def warmup() -> None:
+    """Carrega (e na primeira vez baixa) os modelos antes da entrevista começar."""
+    try:
+        STATUS["stt"] = "loading"
+        _get_stt()
+        STATUS["stt"] = "ready"
+    except Exception as e:  # noqa: BLE001
+        STATUS["stt"] = f"error: {type(e).__name__}: {e}"
+    if settings.tts_engine != "kokoro":
+        STATUS["tts"] = "browser"
+        return
+    try:
+        STATUS["tts"] = "loading"
+        synthesize_wav("Olá.")
+        STATUS["tts"] = "ready"
+    except Exception as e:  # noqa: BLE001
+        STATUS["tts"] = f"error: {type(e).__name__}: {e}"
+
 
 # ---------------------------------------------------------------- STT
 def _get_stt():
@@ -92,10 +114,24 @@ def _decode_audio(path: str, rate: int = 16000):
 
 
 # ---------------------------------------------------------------- TTS
+def _find_espeak() -> None:
+    """No Windows, aponta o phonemizer para o eSpeak NG instalado pelo .msi."""
+    if os.name != "nt" or os.environ.get("PHONEMIZER_ESPEAK_LIBRARY"):
+        return
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"),
+                 os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+        dll = os.path.join(base, "eSpeak NG", "libespeak-ng.dll")
+        if os.path.exists(dll):
+            os.environ["PHONEMIZER_ESPEAK_LIBRARY"] = dll
+            os.environ.setdefault("PHONEMIZER_ESPEAK_PATH", os.path.join(base, "eSpeak NG", "espeak-ng.exe"))
+            return
+
+
 def _get_tts():
     global _tts_pipeline
     with _tts_lock:
         if _tts_pipeline is None:
+            _find_espeak()
             from kokoro import KPipeline
             # 'p' = português do Brasil; 'a' = inglês americano
             lang_code = "p" if settings.interview_lang.lower().startswith("pt") else "a"

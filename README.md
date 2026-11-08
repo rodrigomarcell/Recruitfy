@@ -26,47 +26,70 @@ ou **a sua própria chave de API** (Anthropic, OpenAI, Groq, OpenRouter, Gemini.
 
 ## Instalação
 
-Requisitos: Python 3.10+, navegador Chrome/Edge/Firefox, ~2 GB livres para os modelos de voz.
+Você só precisa do **Python 3.10 a 3.12** ([python.org](https://www.python.org/downloads/) — no
+Windows, marque *Add python.exe to PATH*) e de uma chave de API ou do Ollama (veja abaixo).
+
+Baixe o projeto (botão **Code → Download ZIP** no GitHub, ou `git clone`) e, dentro da pasta, rode:
+
+**Windows** (PowerShell):
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+**Linux / macOS:**
+```bash
+bash install.sh
+```
+
+O instalador cria o ambiente Python, instala as dependências, pergunta qual IA você quer usar
+e pede a chave. No fim, oferece iniciar o app, que abre sozinho no navegador.
+
+Para usar de novo depois:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1    # Windows
+```
+```bash
+bash start.sh                                            # Linux / macOS
+```
+
+### Qual IA escolher
+
+| Opção | Custo | Qualidade da avaliação | Onde conseguir |
+|---|---|---|---|
+| **Gemini** | camada gratuita | boa | chave em https://aistudio.google.com/apikey |
+| **Anthropic** | centavos por entrevista | alta | chave em https://console.anthropic.com (cobrança separada da assinatura do app Claude) |
+| **OpenAI** | centavos por entrevista | boa | chave em https://platform.openai.com |
+| **Ollama** | grátis, roda no seu PC | razoável (melhor com modelos ≥ 14B) | https://ollama.com |
+
+> Sua chave fica só no arquivo `.env`, na sua máquina, e nunca vai para o git.
+> Para trocar de IA depois, rode o instalador de novo ou edite o `.env`.
+
+### Voz da IA
+
+Por padrão a recrutadora usa a **voz do navegador** — funciona sem instalar nada.
+Para uma voz neural mais natural (**Kokoro**, ~2 GB), responda *sim* quando o instalador
+perguntar. Ela também precisa do **eSpeak NG** no sistema:
+
+- **Windows:** baixe o `.msi` (x64) na seção *Assets* de https://github.com/espeak-ng/espeak-ng/releases/latest e instale.
+- **Ubuntu/Debian:** `sudo apt install espeak-ng`
+- **macOS:** `brew install espeak-ng`
+
+Depois, deixe `TTS_ENGINE=kokoro` no `.env` (o instalador já faz isso se encontrar o eSpeak NG).
+
+### Instalação manual
 
 ```bash
-git clone <este-repo> recruiter-sim && cd recruiter-sim
 python -m venv .venv
 # Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env      # Windows: copy .env.example .env
-```
-
-**Voz neural em português (Kokoro)** precisa do `espeak-ng` no sistema:
-
-- Windows: instale o `.msi` em https://github.com/espeak-ng/espeak-ng/releases
-- macOS: `brew install espeak-ng`
-- Ubuntu/Debian: `sudo apt install espeak-ng`
-
-Sem vontade de instalar? Use `TTS_ENGINE=browser` no `.env` e a voz do próprio navegador
-é usada (qualidade menor, zero setup).
-
-## Escolhendo o cérebro (LLM)
-
-Edite o `.env`:
-
-| Caminho | Custo | Qualidade da avaliação | Config |
-|---|---|---|---|
-| **Ollama local** | grátis | razoável (melhor com modelos ≥ 14B) | `LLM_PROVIDER=ollama`, `LLM_MODEL=qwen2.5:7b` |
-| **Anthropic (sua chave)** | centavos por entrevista | alta | `LLM_PROVIDER=anthropic`, `LLM_API_KEY=sk-ant-...` |
-| **OpenAI-compatível** | depende | depende do modelo | `LLM_PROVIDER=openai`, `LLM_BASE_URL=...`, `LLM_API_KEY=...` |
-
-Para Ollama: instale em https://ollama.com e rode `ollama pull qwen2.5:7b` antes.
-
-> Sua chave fica só no seu `.env`, na sua máquina. O app só fala com o provedor que você escolheu.
-
-## Rodando
-
-```bash
+pip install -r requirements-voice.txt   # opcional: voz neural
+cp .env.example .env                    # edite o .env com sua IA e chave
 python run.py
 ```
 
-Abra http://127.0.0.1:8000, envie o currículo, informe o cargo e clique em **Entrar na entrevista**.
-Na primeira execução, os modelos de voz são baixados (pode demorar alguns minutos).
+Na primeira execução, o modelo de transcrição (~500 MB) é baixado; o botão de entrar
+fica bloqueado até ele carregar.
 
 ### Durante a entrevista
 
@@ -83,7 +106,8 @@ Tudo no `.env` — veja os comentários em [`.env.example`](.env.example). Os ma
 - `NUM_QUESTIONS` — quantidade de perguntas do roteiro (padrão 17).
 - `MAX_FOLLOWUPS` — aprofundamentos extras na entrevista toda (padrão 3).
 - `STT_MODEL` — `small` em CPU; `medium` ou `large-v3` com GPU para transcrever melhor.
-- `INTERVIEW_LANG=en` — entrevista em inglês (use `TTS_VOICE=af_heart`).
+- `INTERVIEW_LANG=en` — entrevista em inglês (com Kokoro, use `TTS_VOICE=af_heart`).
+- `LIVE_CAPTIONS=false` — desliga a legenda ao vivo da sua fala.
 
 ## Estrutura
 

@@ -91,9 +91,16 @@ class OpenAICompatClient(BaseLLM):
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
+        if settings.llm_reasoning_effort:
+            payload["reasoning_effort"] = settings.llm_reasoning_effort
         try:
             async with httpx.AsyncClient(timeout=self.timeout, verify=TLS_VERIFY) as client:
                 r = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
+        except httpx.TimeoutException as e:
+            raise LLMError(
+                f"O modelo demorou mais de {self.timeout:.0f}s para responder. "
+                "Aumente LLM_TIMEOUT no .env ou reduza o raciocínio com LLM_REASONING_EFFORT=low."
+            ) from e
         except httpx.HTTPError as e:
             raise LLMError(f"Falha de rede ao chamar {self.base_url} ({type(e).__name__}): {e}") from e
         if r.status_code >= 400:

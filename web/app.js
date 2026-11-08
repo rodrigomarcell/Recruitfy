@@ -32,6 +32,13 @@ function setScreen(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
 }
 function setState(text) { $("state-label").textContent = text; }
+// Mostra quanto tempo uma espera está levando; devolve a função que para o cronômetro.
+function waitState(label) {
+  const t0 = Date.now();
+  setState(label + "…");
+  const id = setInterval(() => setState(`${label}… ${Math.round((Date.now() - t0) / 1000)}s`), 1000);
+  return () => clearInterval(id);
+}
 function addCaption(who, text = "") {
   const p = document.createElement("p");
   const span = document.createElement("span");
@@ -90,7 +97,35 @@ async function api(path, opts = {}) {
   $("avatar-initial").textContent = c.interviewer_name.charAt(0).toUpperCase();
   $("room-title").textContent = `Entrevista técnica · ${c.company_name}`;
   $("provider-info").textContent = `Modelo: ${c.llm_provider} / ${c.llm_model} · Voz: ${c.tts_engine}`;
+  pollStatus();
 })();
+
+// Espera os modelos de voz carregarem (na 1ª vez eles são baixados).
+async function pollStatus() {
+  const btn = $("start-btn");
+  try {
+    const st = await (await api("/api/status")).json();
+    if (st.stt === "idle" || st.stt === "loading" || st.tts === "loading") {
+      btn.disabled = true;
+      btn.textContent = st.stt === "ready" ? "Preparando a voz da IA…" : "Preparando reconhecimento de voz…";
+      $("setup-status").textContent = "Na primeira vez os modelos de voz são baixados (centenas de MB). Aguarde.";
+      setTimeout(pollStatus, 1500);
+      return;
+    }
+    btn.disabled = false;
+    btn.textContent = "Entrar na entrevista";
+    const notes = [];
+    if (st.stt.startsWith("error")) notes.push("Reconhecimento de voz indisponível — responda pelo botão Digitar. (" + st.stt + ")");
+    if (st.tts.startsWith("error")) {
+      notes.push("Voz da IA indisponível, usando a voz do navegador. (" + st.tts + ")");
+      state.config.tts_engine = "browser";
+    }
+    $("setup-status").textContent = notes.join(" ");
+    $("setup-status").classList.toggle("error", notes.length > 0);
+  } catch {
+    setTimeout(pollStatus, 3000);
+  }
+}
 
 // ------------------------------------------------------------ setup
 $("setup-form").addEventListener("submit", async (ev) => {
@@ -393,10 +428,11 @@ async function finishAnswer({ typed = null } = {}) {
     fd.append("audio", blob, `answer.${ext}`);
   }
 
-  setState(typed !== null ? "Processando…" : "Transcrevendo…");
+  const stopWait = waitState(typed !== null ? "Analisando sua resposta" : "Transcrevendo e analisando sua resposta");
   $("avatar").classList.add("thinking");
   try {
     const res = await (await api(`/api/session/${state.sessionId}/answer`, { method: "POST", body: fd })).json();
+    stopWait();
     state.failures = 0;
     finalizeLiveCaption(res.transcript || "(sem resposta)");
     setProgress(res.progress);
@@ -408,6 +444,7 @@ async function finishAnswer({ typed = null } = {}) {
     }
     await interviewerSays(res.spoken);
   } catch (e) {
+    stopWait();
     $("avatar").classList.remove("thinking");
     state.busy = false;
     state.failures = (state.failures || 0) + 1;

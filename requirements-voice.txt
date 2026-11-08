@@ -1,0 +1,3 @@
+# Voz neural da IA (opcional) — use com TTS_ENGINE=kokoro
+# Traz o PyTorch (~2 GB). Requer Python 3.10–3.12 e o eSpeak NG instalado no sistema.
+kokoro>=0.9

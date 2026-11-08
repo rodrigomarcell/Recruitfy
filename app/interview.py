@@ -74,7 +74,7 @@ async def create_session(llm: BaseLLM, resume: str, role: str, seniority: str,
     n = num_questions or settings.num_questions
     system = prompts.PLAN_SYSTEM.format(lang=prompts.lang_instruction(settings.interview_lang),
                                         n=n, seniority=seniority)
-    plan = await chat_json(llm, system, prompts.plan_messages(resume, role, seniority, extra), max_tokens=6000)
+    plan = await chat_json(llm, system, prompts.plan_messages(resume, role, seniority, extra), max_tokens=16000)
     plan = _validate_plan(plan, n)
 
     s = Session(id=uuid.uuid4().hex, role=role, seniority=seniority, resume=resume, plan=plan,
@@ -109,7 +109,7 @@ async def handle_answer(llm: BaseLLM, s: Session, answer: str) -> dict[str, Any]
     clarifications = sum(1 for t in exchange if t.get("kind") == "clarify")
     try:
         decision = await chat_json(llm, system, prompts.turn_messages(q["question"], q["expected_points"], exchange),
-                                   max_tokens=400)
+                                   max_tokens=2000)
         action = str(decision.get("action", "next"))
         spoken = str(decision.get("spoken", "")).strip()
     except LLMError:
@@ -143,7 +143,7 @@ async def build_report(llm: BaseLLM, s: Session) -> dict[str, Any]:
         raise LLMError("Nenhuma resposta registrada ainda")
     system = prompts.REPORT_SYSTEM.format(role=s.role, seniority=s.seniority,
                                           lang=prompts.lang_instruction(settings.interview_lang))
-    report = await chat_json(llm, system, prompts.report_messages(s.plan, answered), max_tokens=8000)
+    report = await chat_json(llm, system, prompts.report_messages(s.plan, answered), max_tokens=16000)
     if not isinstance(report, dict):
         raise LLMError("Relatório em formato inesperado")
     report["answered"] = len(answered)
