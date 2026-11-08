@@ -32,16 +32,33 @@ function setScreen(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
 }
 function setState(text) { $("state-label").textContent = text; }
-function addCaption(who, text) {
-  if (!text) return;
+function addCaption(who, text = "") {
   const p = document.createElement("p");
   const span = document.createElement("span");
   span.className = "who " + (who === "ai" ? "ai" : "me");
   span.textContent = who === "ai" ? state.config.interviewer_name + ":" : "Você:";
+  const body = document.createElement("span");
+  body.className = "text";
+  body.textContent = text;
   p.appendChild(span);
-  p.appendChild(document.createTextNode(text));
+  p.appendChild(document.createTextNode(" "));
+  p.appendChild(body);
   $("captions").appendChild(p);
-  $("captions").scrollTop = $("captions").scrollHeight;
+  scrollCaptions();
+  return body;
+}
+function scrollCaptions() { $("captions").scrollTop = $("captions").scrollHeight; }
+// Mostra o texto até `chars` caracteres, sempre completando a palavra atual.
+function revealTo(el, text, chars) {
+  let end = Math.max(0, Math.min(text.length, Math.round(chars)));
+  if (end > 0 && end < text.length) {
+    const sp = text.indexOf(" ", end);
+    end = sp === -1 ? text.length : sp;
+  }
+  if (el.textContent.length !== end) {
+    el.textContent = text.slice(0, end);
+    scrollCaptions();
+  }
 }
 function setProgress(p) { if (p) $("progress").textContent = `${p.current} / ${p.total}`; }
 function esc(s) {
@@ -128,19 +145,21 @@ function startClock() {
 // ------------------------------------------------------------ fala da IA
 async function interviewerSays(text, { listenAfter = true } = {}) {
   state.lastSpoken = text;
-  addCaption("ai", text);
+  const el = addCaption("ai", "");
   setControls({ done: false, repeat: false });
   setState(`${state.config.interviewer_name} está falando…`);
   $("avatar").classList.add("speaking");
   try {
-    await speak(text);
+    await speak(text, (chars) => revealTo(el, text, chars));
   } finally {
+    el.textContent = text;
+    scrollCaptions();
     $("avatar").classList.remove("speaking");
   }
   if (listenAfter) startListening();
 }
 
-async function speak(text) {
+async function speak(text, onProgress = () => {}) {
   if (state.config.tts_engine === "kokoro") {
     try {
       const r = await api("/api/speak", {
@@ -149,40 +168,144 @@ async function speak(text) {
         body: JSON.stringify({ text }),
       });
       const url = URL.createObjectURL(await r.blob());
-      await playAudio(url);
+      await playAudio(url, text, onProgress);
       URL.revokeObjectURL(url);
       return;
     } catch (e) {
       console.warn("TTS do servidor falhou, usando voz do navegador:", e);
     }
   }
-  await browserSpeak(text);
+  await browserSpeak(text, onProgress);
 }
 
-function playAudio(url) {
+// Áudio gerado no servidor: a legenda acompanha a posição da reprodução.
+function playAudio(url, text, onProgress) {
   return new Promise((resolve) => {
     const a = new Audio(url);
-    a.onended = resolve;
-    a.onerror = resolve;
-    a.play().catch(resolve);
+    let raf = 0;
+    const tick = () => {
+      if (a.duration && isFinite(a.duration)) onProgress((a.currentTime / a.duration) * text.length);
+      raf = requestAnimationFrame(tick);
+    };
+    const done = () => { cancelAnimationFrame(raf); onProgress(text.length); resolve(); };
+    a.onplay = () => { raf = requestAnimationFrame(tick); };
+    a.onended = done;
+    a.onerror = done;
+    a.play().catch(done);
   });
 }
 
-function browserSpeak(text) {
+const BROWSER_RATE = 1.02;
+const CHARS_PER_SEC = 14.5; // ritmo médio de fala em pt-BR, usado quando a voz não informa as palavras
+
+function pickVoice() {
+  const lang = state.config.lang.toLowerCase().startsWith("pt") ? "pt" : "en";
+  const voices = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith(lang));
+  return voices.find((v) => /female|francisca|luciana|maria|vit[oó]ria|thalita|samantha/i.test(v.name)) || voices[0] || null;
+}
+
+// Voz do navegador: fala frase a frase (o Chrome corta falas longas) e a legenda
+// segue os eventos de palavra quando a voz os emite, ou uma estimativa de tempo.
+async function browserSpeak(text, onProgress) {
+  if (!("speechSynthesis" in window)) { onProgress(text.length); return; }
+  speechSynthesis.cancel();
+  const voice = pickVoice();
+  const parts = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
+  let offset = 0;
+  for (const part of parts) {
+    await speakPart(part, voice, (n) => onProgress(offset + n));
+    offset += part.length;
+  }
+  onProgress(text.length);
+}
+
+function speakPart(part, voice, onProgress) {
   return new Promise((resolve) => {
-    if (!("speechSynthesis" in window)) return resolve();
-    const u = new SpeechSynthesisUtterance(text);
-    const lang = state.config.lang.toLowerCase().startsWith("pt") ? "pt-BR" : "en-US";
-    u.lang = lang;
-    const voices = speechSynthesis.getVoices().filter((v) => v.lang.replace("_", "-").startsWith(lang.slice(0, 2)));
-    const female = voices.find((v) => /female|francisca|luciana|maria|vit[oó]ria|thalita|samantha/i.test(v.name));
-    if (female || voices[0]) u.voice = female || voices[0];
-    u.rate = 1.02;
-    u.onend = resolve;
-    u.onerror = resolve;
-    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = state.config.lang.toLowerCase().startsWith("pt") ? "pt-BR" : "en-US";
+    if (voice) u.voice = voice;
+    u.rate = BROWSER_RATE;
+    let boundary = -1, start = 0, timer = 0, finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      clearInterval(timer);
+      clearTimeout(guard);
+      onProgress(part.length);
+      resolve();
+    };
+    u.onstart = () => {
+      start = performance.now();
+      timer = setInterval(() => {
+        const est = ((performance.now() - start) / 1000) * CHARS_PER_SEC * BROWSER_RATE;
+        onProgress(Math.min(part.length, boundary >= 0 ? boundary : est));
+      }, 60);
+    };
+    u.onboundary = (e) => { boundary = e.charIndex + (e.charLength || 0); };
+    u.onend = done;
+    u.onerror = done;
+    // Rede de segurança: alguns navegadores nunca disparam onend.
+    const guard = setTimeout(done, (part.length / (CHARS_PER_SEC * BROWSER_RATE)) * 2000 + 4000);
     speechSynthesis.speak(u);
   });
+}
+
+// ------------------------------------------------------------ legenda ao vivo da sua fala
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function startLiveCaption() {
+  state.liveEl = null;
+  if (!SpeechRec || !state.config.live_captions) return;
+  const rec = new SpeechRec();
+  rec.lang = state.config.lang.toLowerCase().startsWith("pt") ? "pt-BR" : "en-US";
+  rec.continuous = true;
+  rec.interimResults = true;
+  let finals = "";
+  rec.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finals += t + " ";
+      else interim += t;
+    }
+    const text = (finals + interim).trim();
+    if (!text) return;
+    if (!state.liveEl) {
+      state.liveEl = addCaption("me", "");
+      state.liveEl.classList.add("live");
+    }
+    state.liveEl.textContent = text;
+    scrollCaptions();
+  };
+  // O Chrome encerra o reconhecimento após pausas; reinicia enquanto ainda for sua vez.
+  rec.onend = () => {
+    if (state.liveRec === rec && state.listening) {
+      try { rec.start(); } catch { /* já reiniciando */ }
+    }
+  };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") state.liveRec = null;
+  };
+  state.liveRec = rec;
+  try { rec.start(); } catch { state.liveRec = null; }
+}
+
+function stopLiveCaption() {
+  const rec = state.liveRec;
+  state.liveRec = null;
+  if (rec) { try { rec.stop(); } catch { /* ok */ } }
+}
+
+// Troca o texto ao vivo pela transcrição final do Whisper.
+function finalizeLiveCaption(text) {
+  if (state.liveEl) {
+    state.liveEl.textContent = text;
+    state.liveEl.classList.remove("live");
+    state.liveEl = null;
+    scrollCaptions();
+  } else {
+    addCaption("me", text);
+  }
 }
 
 // ------------------------------------------------------------ escuta + VAD
@@ -212,6 +335,7 @@ function startListening() {
   setControls({ done: true, repeat: true });
   setState("Sua vez — pode responder");
   $("mic-indicator").classList.add("live");
+  startLiveCaption();
 
   const t0 = performance.now();
   let noise = 0, noiseN = 0, threshold = VAD.minThreshold;
@@ -255,6 +379,7 @@ async function finishAnswer({ typed = null } = {}) {
   if (!state.listening || state.busy) return;
   state.listening = false;
   state.busy = true;
+  stopLiveCaption();
   $("mic-indicator").classList.remove("live");
   $("mic-indicator").style.transform = "";
   setControls({ done: false, repeat: false });
@@ -272,7 +397,8 @@ async function finishAnswer({ typed = null } = {}) {
   $("avatar").classList.add("thinking");
   try {
     const res = await (await api(`/api/session/${state.sessionId}/answer`, { method: "POST", body: fd })).json();
-    addCaption("me", res.transcript || "(sem resposta)");
+    state.failures = 0;
+    finalizeLiveCaption(res.transcript || "(sem resposta)");
     setProgress(res.progress);
     $("avatar").classList.remove("thinking");
     state.busy = false;
@@ -284,7 +410,21 @@ async function finishAnswer({ typed = null } = {}) {
   } catch (e) {
     $("avatar").classList.remove("thinking");
     state.busy = false;
-    setState("Erro: " + e.message + " — tente responder de novo");
+    state.failures = (state.failures || 0) + 1;
+    if (state.liveEl) {
+      state.liveEl.textContent = "(não consegui transcrever)";
+      state.liveEl.classList.remove("live");
+      state.liveEl = null;
+    }
+    if (state.failures >= 2) {
+      // Para de insistir no microfone: libera a resposta digitada.
+      setState("Erro: " + e.message + " — responda digitando");
+      $("type-form").classList.remove("hidden");
+      $("type-input").focus();
+      state.listening = true;
+      return;
+    }
+    setState("Erro: " + e.message + " — fale de novo");
     startListening();
   }
 }
@@ -298,6 +438,8 @@ $("done-btn").addEventListener("click", () => finishAnswer());
 $("repeat-btn").addEventListener("click", async () => {
   if (!state.listening) return;
   state.listening = false;
+  stopLiveCaption();
+  if (state.liveEl) { state.liveEl.parentElement.remove(); state.liveEl = null; }
   await stopRecorder();
   $("mic-indicator").classList.remove("live");
   await interviewerSays(state.lastSpoken);
@@ -317,6 +459,7 @@ $("end-btn").addEventListener("click", async () => {
   if (!state.sessionId) return;
   if (!confirm("Encerrar a entrevista agora e ver a avaliação das perguntas respondidas?")) return;
   state.listening = false;
+  stopLiveCaption();
   await stopRecorder();
   speechSynthesis?.cancel?.();
   showReport();

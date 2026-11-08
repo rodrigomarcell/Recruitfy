@@ -49,8 +49,11 @@ def transcribe(audio_bytes: bytes, suffix: str = ".webm", vocabulary: str = "") 
         f.write(audio_bytes)
         path = f.name
     try:
+        audio = _decode_audio(path)
+        if audio.size < 1600:  # menos de 0,1 s de áudio
+            return ""
         segments, _info = model.transcribe(
-            path,
+            audio,
             language=lang,
             vad_filter=True,
             beam_size=5,
@@ -62,6 +65,30 @@ def transcribe(audio_bytes: bytes, suffix: str = ".webm", vocabulary: str = "") 
             os.unlink(path)
         except OSError:
             pass
+
+
+def _decode_audio(path: str, rate: int = 16000):
+    """Decodifica qualquer áudio (webm/ogg/mp4) para float32 mono 16 kHz.
+
+    Feito aqui em vez de deixar o faster-whisper decodificar, porque versões
+    novas do PyAV removeram parâmetros que ele usa (erro 'metadata_errors').
+    """
+    import av
+    import numpy as np
+
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=rate)
+    chunks = []
+    with av.open(path, mode="r") as container:
+        stream = container.streams.audio[0]
+        for frame in container.decode(stream):
+            frame.pts = None
+            for out in resampler.resample(frame):
+                chunks.append(out.to_ndarray().reshape(-1))
+        for out in resampler.resample(None):  # esvazia o buffer do resampler
+            chunks.append(out.to_ndarray().reshape(-1))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
 # ---------------------------------------------------------------- TTS

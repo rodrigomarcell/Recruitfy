@@ -23,6 +23,16 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value)
 
 
+# Usa os certificados do sistema operacional em TODAS as conexões HTTPS
+# (LLM, download dos modelos de voz do Hugging Face...). Resolve
+# CERTIFICATE_VERIFY_FAILED quando antivírus/proxy inspecionam HTTPS.
+try:
+    import truststore
+
+    truststore.inject_into_ssl()
+except ImportError:
+    pass
+
 ROOT = Path(__file__).resolve().parent.parent
 _load_dotenv(ROOT / ".env")
 
@@ -53,6 +63,9 @@ class Settings:
     tts_engine: str = _env("TTS_ENGINE", "kokoro")  # kokoro | browser
     tts_voice: str = _env("TTS_VOICE", "pf_dora")
     tts_speed: float = float(_env("TTS_SPEED", "1.0"))
+    # Legenda ao vivo da sua fala (Web Speech API do Chrome/Edge; o áudio vai
+    # para o serviço de voz do navegador). A transcrição final é sempre do Whisper.
+    live_captions: bool = _env("LIVE_CAPTIONS", "true").lower() in ("1", "true", "yes", "sim")
 
     host: str = _env("HOST", "127.0.0.1")
     port: int = int(_env("PORT", "8000"))

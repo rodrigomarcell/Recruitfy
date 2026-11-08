@@ -52,6 +52,7 @@ def get_config():
         "company_name": settings.company_name,
         "lang": settings.interview_lang,
         "tts_engine": settings.tts_engine,
+        "live_captions": settings.live_captions,
         "num_questions": settings.num_questions,
         "llm_provider": settings.llm_provider,
         "llm_model": settings.resolved_model,

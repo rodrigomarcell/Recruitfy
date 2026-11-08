@@ -73,6 +73,7 @@ button.danger { background: #c5221f; color: #fff; }
 .captions .who { font-weight: 600; margin-right: 6px; }
 .captions .who.ai { color: var(--accent); }
 .captions .who.me { color: var(--ok); }
+.captions .text.live { opacity: .7; font-style: italic; }
 
 .controls { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 20px 18px; flex-wrap: wrap; }
 .state { min-width: 210px; font-size: 14px; color: var(--muted); }
