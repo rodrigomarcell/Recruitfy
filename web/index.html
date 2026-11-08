@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recruiter Sim</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ========== SETUP ========== -->
+<section id="setup" class="screen active">
+  <div class="setup-card">
+    <h1>Simulador de Entrevista Técnica</h1>
+    <p class="muted">Uma recrutadora de IA faz a entrevista por voz e, no final, entrega uma avaliação honesta.</p>
+
+    <form id="setup-form">
+      <label>Currículo <span class="muted">(PDF, DOCX ou TXT)</span>
+        <input type="file" name="resume" accept=".pdf,.docx,.txt,.md" required>
+      </label>
+      <label>Cargo pretendido
+        <input type="text" name="role" placeholder="Ex.: Senior .NET Developer" required>
+      </label>
+      <div class="row">
+        <label>Senioridade
+          <select name="seniority">
+            <option>Júnior</option><option>Pleno</option><option selected>Sênior</option>
+            <option>Especialista / Staff</option><option>Tech Lead</option>
+          </select>
+        </label>
+        <label>Perguntas
+          <input type="number" name="num_questions" min="3" max="40" id="num-questions">
+        </label>
+      </div>
+      <label>Descrição da vaga <span class="muted">(opcional — cole a vaga para perguntas mais direcionadas)</span>
+        <textarea name="extra" rows="4" placeholder="Requisitos, stack, responsabilidades..."></textarea>
+      </label>
+      <button type="submit" class="primary" id="start-btn">Entrar na entrevista</button>
+      <p id="setup-status" class="status"></p>
+    </form>
+    <p class="muted small" id="provider-info"></p>
+  </div>
+</section>
+
+<!-- ========== SALA ========== -->
+<section id="room" class="screen">
+  <header class="room-top">
+    <span id="room-title">Entrevista técnica</span>
+    <span id="progress" class="pill">1 / 17</span>
+    <span id="clock" class="pill">00:00</span>
+  </header>
+
+  <div class="stage">
+    <div class="tile interviewer-tile">
+      <div class="avatar" id="avatar"><span id="avatar-initial">A</span></div>
+      <div class="tile-name"><span id="interviewer-name">Ana</span> <span class="badge">IA</span></div>
+    </div>
+    <div class="tile self-tile">
+      <video id="self-video" autoplay muted playsinline></video>
+      <div class="tile-name">Você <span id="mic-indicator" class="mic-dot"></span></div>
+    </div>
+  </div>
+
+  <div class="captions" id="captions" aria-live="polite"></div>
+
+  <footer class="controls">
+    <span id="state-label" class="state">Conectando…</span>
+    <button id="done-btn" disabled title="Enviar sua resposta agora">Terminei de responder</button>
+    <button id="repeat-btn" disabled title="Ouvir a última fala de novo">Repetir</button>
+    <button id="type-btn" title="Responder digitando">Digitar</button>
+    <button id="end-btn" class="danger" title="Encerrar e ver a avaliação">Encerrar</button>
+  </footer>
+  <form id="type-form" class="type-form hidden">
+    <input type="text" id="type-input" placeholder="Digite sua resposta e pressione Enter">
+  </form>
+</section>
+
+<!-- ========== RELATÓRIO ========== -->
+<section id="report" class="screen">
+  <div class="report-wrap">
+    <div id="report-loading" class="loading">
+      <div class="spinner"></div>
+      <p>Analisando suas respostas e preparando a avaliação…</p>
+    </div>
+    <div id="report-body" class="hidden"></div>
+  </div>
+</section>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
