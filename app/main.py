@@ -5,7 +5,7 @@ import asyncio
 import logging
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -16,6 +16,18 @@ from .resume import extract_resume_text
 
 log = logging.getLogger("recruiter-sim")
 app = FastAPI(title="Recruiter Sim")
+
+
+@app.exception_handler(Exception)
+async def unhandled(request, exc: Exception):
+    """Mostra o erro real na interface em vez de um 500 genérico."""
+    log.exception("erro não tratado em %s", request.url.path)
+    return JSONResponse(status_code=500, content={"detail": f"{type(exc).__name__}: {exc}"})
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
 WEB = ROOT / "web"
 
 

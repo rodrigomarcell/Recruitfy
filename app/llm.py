@@ -33,22 +33,25 @@ class AnthropicClient(BaseLLM):
         self.api_key, self.model, self.base_url, self.timeout = api_key, model, base_url, timeout
 
     async def chat(self, system, messages, max_tokens=1500, temperature=0.6):
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            r = await client.post(
-                f"{self.base_url}/v1/messages",
-                headers={
-                    "x-api-key": self.api_key,
-                    "anthropic-version": "2023-06-01",
-                    "content-type": "application/json",
-                },
-                json={
-                    "model": self.model,
-                    "system": system,
-                    "messages": messages,
-                    "max_tokens": max_tokens,
-                    "temperature": temperature,
-                },
-            )
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                r = await client.post(
+                    f"{self.base_url}/v1/messages",
+                    headers={
+                        "x-api-key": self.api_key,
+                        "anthropic-version": "2023-06-01",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "model": self.model,
+                        "system": system,
+                        "messages": messages,
+                        "max_tokens": max_tokens,
+                        "temperature": temperature,
+                    },
+                )
+        except httpx.HTTPError as e:
+            raise LLMError(f"Falha de rede ao chamar a Anthropic ({type(e).__name__}): {e}") from e
         if r.status_code >= 400:
             raise LLMError(f"Anthropic {r.status_code}: {r.text[:400]}")
         data = r.json()
@@ -69,11 +72,18 @@ class OpenAICompatClient(BaseLLM):
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            r = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                r = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
+        except httpx.HTTPError as e:
+            raise LLMError(f"Falha de rede ao chamar {self.base_url} ({type(e).__name__}): {e}") from e
         if r.status_code >= 400:
             raise LLMError(f"{self.base_url} {r.status_code}: {r.text[:400]}")
-        return r.json()["choices"][0]["message"]["content"] or ""
+        try:
+            data = r.json()
+            return data["choices"][0]["message"].get("content") or ""
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise LLMError(f"Resposta inesperada de {self.base_url}: {r.text[:400]}") from e
 
 
 def build_llm() -> BaseLLM:
