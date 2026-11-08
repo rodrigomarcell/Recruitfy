@@ -5,6 +5,7 @@ import asyncio
 import logging
 import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -18,6 +19,7 @@ from .llm import LLMError, build_llm
 from .resume import extract_resume_text
 
 log = logging.getLogger("recruiter-sim")
+JOBS: dict[str, dict] = {}  # preparações de entrevista em andamento
 
 
 @asynccontextmanager
@@ -89,12 +91,42 @@ async def start_session(
     except ValueError as e:
         raise HTTPException(400, str(e))
     n = num_questions if 3 <= num_questions <= 40 else None
-    try:
-        s, spoken = await interview.create_session(_llm(), text, role.strip(), seniority.strip(), extra.strip(), n)
-    except LLMError as e:
-        raise HTTPException(502, str(e))
-    return {"session_id": s.id, "spoken": spoken, "progress": s.progress(),
-            "summary": s.plan.get("candidate_summary", "")}
+    llm = _llm()  # erro de configuração aparece na hora, antes de começar
+    total = n or settings.num_questions
+    job_id = uuid.uuid4().hex
+    job = {"stage": "thinking", "questions": 0, "total": total, "started": time.time()}
+    JOBS[job_id] = job
+
+    def progress(count: int, writing: bool) -> None:
+        job["questions"] = min(count, total)
+        job["stage"] = "writing" if writing else "thinking"
+
+    async def run() -> None:
+        try:
+            s, spoken = await interview.create_session(llm, text, role.strip(), seniority.strip(),
+                                                       extra.strip(), n, progress=progress)
+            job["result"] = {"session_id": s.id, "spoken": spoken, "progress": s.progress(),
+                             "summary": s.plan.get("candidate_summary", "")}
+            job["stage"] = "done"
+            print(f"[roteiro] {s.num_questions} perguntas em {time.time() - job['started']:.1f}s", flush=True)
+        except LLMError as e:
+            job.update(stage="error", error=str(e))
+        except Exception as e:  # noqa: BLE001
+            log.exception("falha ao montar o roteiro")
+            job.update(stage="error", error=f"{type(e).__name__}: {e}")
+
+    job["task"] = asyncio.create_task(run())  # guarda a referência para a tarefa não ser coletada
+    return {"job_id": job_id, "total": total}
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Preparação não encontrada (o servidor foi reiniciado?)")
+    out = {k: v for k, v in job.items() if k != "task"}
+    out["elapsed"] = round(time.time() - job["started"])
+    return out
 
 
 @app.post("/api/session/{sid}/answer")
@@ -106,12 +138,14 @@ async def answer(sid: str, audio: UploadFile | None = File(None), text: str = Fo
         raw = await audio.read()
         if raw:
             suffix = "." + (audio.filename or "a.webm").rsplit(".", 1)[-1]
+            print(f"[turno {s.current + 1}] áudio recebido ({len(raw) / 1024:.0f} KB), transcrevendo...", flush=True)
             try:
                 transcript = await asyncio.to_thread(speech.transcribe, raw, suffix, s.vocabulary)
             except Exception as e:  # noqa: BLE001
                 log.exception("falha na transcrição")
                 raise HTTPException(500, f"Falha na transcrição: {e}")
     t1 = time.perf_counter()
+    print(f"[turno {s.current + 1}] transcrição em {t1 - t0:.1f}s: {transcript[:80]!r}", flush=True)
     result = await interview.handle_answer(_llm(), s, transcript)
     t2 = time.perf_counter()
     print(f"[turno {s.current}/{s.num_questions}] transcrição {t1 - t0:.1f}s · LLM {t2 - t1:.1f}s", flush=True)

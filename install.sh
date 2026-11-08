@@ -115,9 +115,22 @@ if [ "$CONFIGURE" -eq 1 ]; then
 
   api_key=""
   if [ "$needs_key" -eq 1 ]; then
-    read -r -s -p "    Cole sua chave de API (ela não aparece na tela): " api_key || true
-    echo
-    [ -n "$api_key" ] || note "Sem chave por enquanto: preencha LLM_API_KEY no .env depois."
+    while true; do
+      read -r -s -p "    Cole sua chave de API (ela não aparece na tela): " api_key || true
+      echo
+      api_key="$(printf '%s' "$api_key" | tr -d '[:space:]"'"'"'')"
+      if [ -z "$api_key" ]; then
+        note "Sem chave por enquanto: preencha LLM_API_KEY no .env depois."; break
+      fi
+      # Mostra só o começo e o fim, para conferir se a colagem veio inteira.
+      if [ "${#api_key}" -gt 10 ]; then
+        echo "    Chave recebida: ${api_key:0:4}...${api_key: -4}  (${#api_key} caracteres)"
+      else
+        echo "    Chave recebida: (muito curta, ${#api_key} caracteres)"
+      fi
+      if ask_yes_no "O começo e o fim conferem com a sua chave?" s; then break; fi
+      note "Vamos tentar de novo."
+    done
   fi
 
   set_env LLM_PROVIDER "$provider"

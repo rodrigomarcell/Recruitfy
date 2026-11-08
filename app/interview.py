@@ -1,6 +1,7 @@
 """Máquina de estados da entrevista."""
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -69,12 +70,22 @@ def _validate_plan(plan: Any, n: int) -> dict[str, Any]:
     return plan
 
 
+_QUESTION_KEY = re.compile(r'"question"\s*:')
+
+
 async def create_session(llm: BaseLLM, resume: str, role: str, seniority: str,
-                         extra: str = "", num_questions: int | None = None) -> tuple[Session, str]:
+                         extra: str = "", num_questions: int | None = None,
+                         progress=None) -> tuple[Session, str]:
+    """`progress(perguntas_escritas, escrevendo)` é chamado conforme o modelo gera o roteiro."""
     n = num_questions or settings.num_questions
     system = prompts.PLAN_SYSTEM.format(lang=prompts.lang_instruction(settings.interview_lang),
                                         n=n, seniority=seniority)
-    plan = await chat_json(llm, system, prompts.plan_messages(resume, role, seniority, extra), max_tokens=16000)
+    on_text = None
+    if progress:
+        def on_text(text: str) -> None:
+            progress(len(_QUESTION_KEY.findall(text)), bool(text))
+    plan = await chat_json(llm, system, prompts.plan_messages(resume, role, seniority, extra),
+                           max_tokens=16000, on_text=on_text)
     plan = _validate_plan(plan, n)
 
     s = Session(id=uuid.uuid4().hex, role=role, seniority=seniority, resume=resume, plan=plan,

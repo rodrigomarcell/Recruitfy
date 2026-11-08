@@ -140,11 +140,21 @@ if ($configure) {
 
     $apiKey = ""
     if ($needsKey) {
-        $secure = Read-Host "    Cole sua chave de API (ela nao aparece na tela)" -AsSecureString
-        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-        try { $apiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr).Trim() }
-        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-        if (-not $apiKey) { Write-Note "Sem chave por enquanto: preencha LLM_API_KEY no .env depois." }
+        while ($true) {
+            $secure = Read-Host "    Cole sua chave de API (ela nao aparece na tela)" -AsSecureString
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+            try { $apiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr).Trim().Trim('"', "'") }
+            finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+            if (-not $apiKey) {
+                Write-Note "Sem chave por enquanto: preencha LLM_API_KEY no .env depois."
+                break
+            }
+            # Mostra so o comeco e o fim: alguns terminais perdem o 1o caractere ao colar em campo oculto.
+            $preview = if ($apiKey.Length -gt 10) { $apiKey.Substring(0, 4) + "..." + $apiKey.Substring($apiKey.Length - 4) } else { "(muito curta)" }
+            Write-Host "    Chave recebida: $preview  ($($apiKey.Length) caracteres)"
+            if (Ask-YesNo "O comeco e o fim conferem com a sua chave?" $true) { break }
+            Write-Note "Vamos tentar de novo. Dica: clique com o botao direito para colar."
+        }
     }
 
     $text = if (Test-Path $envPath) { [IO.File]::ReadAllText($envPath) } else { [IO.File]::ReadAllText((Join-Path $PSScriptRoot ".env.example")) }

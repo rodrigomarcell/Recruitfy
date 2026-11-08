@@ -43,6 +43,19 @@ button.danger { background: #c5221f; color: #fff; }
 .status { min-height: 20px; margin: 0; font-size: 14px; color: var(--accent); }
 .status.error { color: var(--bad); }
 
+.prep { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.prep li { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); font-size: 14px; }
+.prep li > div { flex: 1; min-width: 0; }
+.prep .ic { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--panel-2); flex-shrink: 0; margin-top: 2px; }
+.prep li.active { color: var(--text); }
+.prep li.active .ic { border-color: var(--accent); border-top-color: transparent; animation: spin .9s linear infinite; }
+.prep li.done .ic { background: var(--ok); border-color: var(--ok); }
+.prep li.error { color: var(--bad); }
+.prep li.error .ic { background: var(--bad); border-color: var(--bad); }
+.prep .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.prep .bar { height: 6px; background: var(--panel-2); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+.prep .bar span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .4s ease; }
+
 /* ---------- sala ---------- */
 #room { flex-direction: column; }
 .room-top { display: flex; align-items: center; gap: 10px; padding: 14px 20px; font-size: 15px; }

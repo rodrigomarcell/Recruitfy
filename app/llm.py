@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 import httpx
@@ -44,6 +45,40 @@ class BaseLLM:
                    max_tokens: int = 1500, temperature: float = 0.6) -> str:
         raise NotImplementedError
 
+    async def chat_stream(self, system: str, messages: list[dict[str, str]], on_text,
+                          max_tokens: int = 1500, temperature: float = 0.6) -> str:
+        """Como chat(), mas chama on_text(texto_acumulado) conforme o modelo escreve."""
+        text = await self.chat(system, messages, max_tokens=max_tokens, temperature=temperature)
+        on_text(text)
+        return text
+
+
+async def _stream_lines(url: str, headers: dict, payload: dict, timeout: float, label: str):
+    """Faz o POST em modo streaming (SSE) e devolve as linhas 'data:' já decodificadas."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout, verify=TLS_VERIFY) as client:
+            async with client.stream("POST", url, headers=headers, json=payload) as r:
+                if r.status_code >= 400:
+                    body = (await r.aread()).decode("utf-8", "replace")
+                    raise LLMError(f"{label} {r.status_code}: {body[:400]}")
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        return
+                    try:
+                        yield json.loads(data)
+                    except ValueError:
+                        continue
+    except httpx.TimeoutException as e:
+        raise LLMError(
+            f"O modelo ficou mais de {timeout:.0f}s sem responder. "
+            "Aumente LLM_TIMEOUT no .env ou reduza o raciocínio com LLM_REASONING_EFFORT=low."
+        ) from e
+    except httpx.HTTPError as e:
+        raise LLMError(f"Falha de rede ao chamar {label} ({type(e).__name__}): {e}") from e
+
 
 class AnthropicClient(BaseLLM):
     def __init__(self, api_key: str, model: str, base_url: str, timeout: float):
@@ -75,6 +110,21 @@ class AnthropicClient(BaseLLM):
             raise LLMError(f"Anthropic {r.status_code}: {r.text[:400]}")
         data = r.json()
         return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+
+
+    async def chat_stream(self, system, messages, on_text, max_tokens=1500, temperature=0.6):
+        payload = {"model": self.model, "system": system, "messages": messages,
+                   "max_tokens": max_tokens, "temperature": temperature, "stream": True}
+        headers = {"x-api-key": self.api_key, "anthropic-version": "2023-06-01",
+                   "content-type": "application/json"}
+        parts: list[str] = []
+        async for ev in _stream_lines(f"{self.base_url}/v1/messages", headers, payload, self.timeout, "Anthropic"):
+            if ev.get("type") == "content_block_delta" and ev.get("delta", {}).get("type") == "text_delta":
+                parts.append(ev["delta"]["text"])
+                on_text("".join(parts))
+            elif ev.get("type") == "error":
+                raise LLMError(f"Anthropic: {ev.get('error')}")
+        return "".join(parts)
 
 
 class OpenAICompatClient(BaseLLM):
@@ -110,6 +160,27 @@ class OpenAICompatClient(BaseLLM):
             return data["choices"][0]["message"].get("content") or ""
         except (ValueError, KeyError, IndexError, TypeError) as e:
             raise LLMError(f"Resposta inesperada de {self.base_url}: {r.text[:400]}") from e
+
+
+async def _openai_stream(self, system, messages, on_text, max_tokens=1500, temperature=0.6):
+    headers = {"content-type": "application/json"}
+    if self.api_key:
+        headers["authorization"] = f"Bearer {self.api_key}"
+    payload = {"model": self.model, "messages": [{"role": "system", "content": system}, *messages],
+               "max_tokens": max_tokens, "temperature": temperature, "stream": True}
+    if settings.llm_reasoning_effort:
+        payload["reasoning_effort"] = settings.llm_reasoning_effort
+    parts: list[str] = []
+    async for ev in _stream_lines(f"{self.base_url}/chat/completions", headers, payload, self.timeout, self.base_url):
+        for choice in ev.get("choices") or []:
+            delta = (choice.get("delta") or {}).get("content")
+            if delta:
+                parts.append(delta)
+                on_text("".join(parts))
+    return "".join(parts)
+
+
+OpenAICompatClient.chat_stream = _openai_stream
 
 
 def build_llm() -> BaseLLM:
@@ -166,12 +237,18 @@ def extract_json(text: str) -> Any:
 
 
 async def chat_json(llm: BaseLLM, system: str, messages: list[dict[str, str]],
-                    max_tokens: int = 3000, retries: int = 2) -> Any:
+                    max_tokens: int = 3000, retries: int = 2, on_text=None) -> Any:
     """Chama o LLM e insiste até receber JSON válido."""
     last_err: Exception | None = None
     msgs = list(messages)
-    for _ in range(retries + 1):
-        text = await llm.chat(system, msgs, max_tokens=max_tokens, temperature=0.3)
+    for attempt in range(1, retries + 2):
+        t0 = time.perf_counter()
+        if on_text:
+            on_text("")
+            text = await llm.chat_stream(system, msgs, on_text, max_tokens=max_tokens, temperature=0.3)
+        else:
+            text = await llm.chat(system, msgs, max_tokens=max_tokens, temperature=0.3)
+        print(f"    [llm] tentativa {attempt}: {time.perf_counter() - t0:.1f}s, {len(text)} caracteres", flush=True)
         try:
             return extract_json(text)
         except ValueError as e:

@@ -139,9 +139,14 @@ $("setup-form").addEventListener("submit", async (ev) => {
     status.textContent = "Pedindo acesso à câmera e ao microfone…";
     await setupMedia();
 
-    status.textContent = "Lendo o currículo e preparando as perguntas (pode levar até 1 minuto)…";
+    status.textContent = "";
     const fd = new FormData(ev.target);
-    const res = await (await api("/api/session", { method: "POST", body: fd })).json();
+    showPrep();
+    setPrep("read", "active", "Extraindo o texto do arquivo…");
+    const job = await (await api("/api/session", { method: "POST", body: fd })).json();
+    setPrep("read", "done");
+    const res = await waitForPlan(job.job_id);
+    setPrep("room", "active", "Conectando…");
     state.sessionId = res.session_id;
     $("room-title").textContent = `Entrevista técnica · ${fd.get("role")}`;
 
@@ -150,11 +155,64 @@ $("setup-form").addEventListener("submit", async (ev) => {
     setProgress(res.progress);
     await interviewerSays(res.spoken);
   } catch (e) {
+    const active = $("prep").querySelector("li.active");
+    if (active) active.className = "error";
     status.textContent = "Erro: " + e.message;
     status.classList.add("error");
     btn.disabled = false;
   }
 });
+
+// ------------------------------------------------------------ progresso da preparação
+const PREP_STEPS = [
+  ["read", "Ler o currículo"],
+  ["plan", "Montar o roteiro da entrevista"],
+  ["room", "Abrir a sala"],
+];
+
+function showPrep() {
+  const ol = $("prep");
+  ol.innerHTML = "";
+  for (const [id, label] of PREP_STEPS) {
+    const li = document.createElement("li");
+    li.dataset.step = id;
+    li.innerHTML = '<span class="ic"></span><div><div class="lbl"></div><div class="sub"></div>' +
+      '<div class="bar hidden"><span></span></div></div>';
+    li.querySelector(".lbl").textContent = label;
+    ol.appendChild(li);
+  }
+  ol.classList.remove("hidden");
+}
+
+function setPrep(id, status, sub = "", fraction = null) {
+  const li = $("prep").querySelector(`[data-step="${id}"]`);
+  if (!li) return;
+  li.className = status;
+  li.querySelector(".sub").textContent = sub;
+  const bar = li.querySelector(".bar");
+  bar.classList.toggle("hidden", fraction === null);
+  if (fraction !== null) bar.firstElementChild.style.width = Math.round(fraction * 100) + "%";
+}
+
+// Acompanha a geração do roteiro no servidor até ficar pronto.
+async function waitForPlan(jobId) {
+  const model = state.config.llm_model;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 600));
+    const j = await (await api(`/api/jobs/${jobId}`)).json();
+    if (j.stage === "error") throw new Error(j.error);
+    if (j.stage === "done") {
+      setPrep("plan", "done", `${j.result.progress.total} perguntas em ${j.elapsed}s`);
+      return j.result;
+    }
+    if (j.stage === "thinking") {
+      setPrep("plan", "active", `${model} está analisando seu currículo e a vaga… ${j.elapsed}s`);
+    } else {
+      setPrep("plan", "active", `Escrevendo as perguntas: ${j.questions} de ${j.total} · ${j.elapsed}s`,
+        j.questions / j.total);
+    }
+  }
+}
 
 async function setupMedia() {
   state.stream = await navigator.mediaDevices.getUserMedia({
