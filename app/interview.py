@@ -1,7 +1,9 @@
 """Máquina de estados da entrevista."""
 from __future__ import annotations
 
+import asyncio
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -97,6 +99,21 @@ async def create_session(llm: BaseLLM, resume: str, role: str, seniority: str,
     return s, f"{intro} {first}"
 
 
+# Pedidos de repetição são resolvidos na hora, sem esperar o LLM.
+_REPEAT = re.compile(
+    r"\b(repet\w*|n[aã]o entendi|como assim|de novo|pode falar novamente|"
+    r"repeat|say (that|it) again|didn'?t (get|understand))\b", re.I)
+
+# Transições neutras usadas quando a decisão do LLM não chega a tempo.
+_ACKS_PT = ["Certo.", "Entendi.", "Ok, obrigada.", "Certo, vamos seguir.", "Entendido.", "Tudo bem."]
+_ACKS_EN = ["Alright.", "Got it.", "Okay, thank you.", "Okay, let's move on.", "Understood.", "Sure."]
+
+
+def _ack(s: "Session") -> str:
+    acks = _ACKS_PT if settings.interview_lang.lower().startswith("pt") else _ACKS_EN
+    return acks[s.current % len(acks)]
+
+
 async def handle_answer(llm: BaseLLM, s: Session, answer: str) -> dict[str, Any]:
     """Registra a resposta e decide a próxima fala do entrevistador."""
     if s.finished:
@@ -118,13 +135,33 @@ async def handle_answer(llm: BaseLLM, s: Session, answer: str) -> dict[str, Any]
         "IMPORTANTE: não há aprofundamentos disponíveis para esta pergunta; NÃO use \"follow_up\".\n",
     )
     clarifications = sum(1 for t in exchange if t.get("kind") == "clarify")
+
+    # Pedido curto de repetição: responde na hora.
+    if clarifications < 2 and len(answer.split()) <= 12 and _REPEAT.search(answer or ""):
+        is_pt = settings.interview_lang.lower().startswith("pt")
+        spoken = ("Claro. " if is_pt else "Sure. ") + q["question"]
+        exchange.append({"role": "interviewer", "text": spoken, "kind": "clarify"})
+        return {"spoken": spoken, "done": False, "progress": s.progress()}
+
+    t0 = time.perf_counter()
     try:
-        decision = await chat_json(llm, system, prompts.turn_messages(q["question"], q["expected_points"], exchange),
-                                   max_tokens=2000)
+        decision = await asyncio.wait_for(
+            chat_json(llm, system, prompts.turn_messages(q["question"], q["expected_points"], exchange),
+                      max_tokens=2000, retries=0),
+            timeout=settings.turn_timeout,
+        )
         action = str(decision.get("action", "next"))
         spoken = str(decision.get("spoken", "")).strip()
-    except LLMError:
+    except asyncio.TimeoutError:
+        print(f"    [llm] decisão do turno passou de {settings.turn_timeout:g}s; seguindo para a próxima pergunta",
+              flush=True)
         action, spoken = "next", ""
+    except LLMError as e:
+        print(f"    [llm] decisão do turno falhou ({e}); seguindo", flush=True)
+        action, spoken = "next", ""
+    if action == "next" and not spoken:
+        spoken = _ack(s)
+    print(f"    [turno] ação: {action} em {time.perf_counter() - t0:.1f}s", flush=True)
 
     if action == "follow_up" and allow_followup and spoken:
         s.followups_used += 1

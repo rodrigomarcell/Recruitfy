@@ -183,9 +183,9 @@ async def _openai_stream(self, system, messages, on_text, max_tokens=1500, tempe
 OpenAICompatClient.chat_stream = _openai_stream
 
 
-def build_llm() -> BaseLLM:
+def build_llm(model: str = "") -> BaseLLM:
     p = settings.llm_provider.lower()
-    args = (settings.llm_api_key, settings.resolved_model, settings.resolved_base_url, settings.llm_timeout)
+    args = (settings.llm_api_key, model or settings.resolved_model, settings.resolved_base_url, settings.llm_timeout)
     if p == "anthropic":
         return AnthropicClient(*args)
     if p in ("openai", "ollama", "openai-compatible"):

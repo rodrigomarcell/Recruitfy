@@ -1,37 +1,116 @@
 # Recruiter Sim 🎙️
 
-Simulador de entrevista técnica por voz. Você envia o currículo, informa o cargo, e uma
-recrutadora de IA conduz a entrevista numa tela estilo chamada de vídeo — com perguntas
-faladas, legendas ao vivo e aprofundamentos quando a resposta fica rasa. No final, você
-recebe uma avaliação honesta: nota geral, recomendação, nota por pergunta, o que faltou
-e um plano de estudo.
+Simulador de **entrevista técnica por voz com IA**. O candidato envia o currículo, informa o cargo pretendido e uma recrutadora de IA conduz a entrevista numa tela estilo chamada de vídeo — com perguntas faladas, legendas ao vivo e aprofundamentos quando a resposta fica rasa. No final, recebe uma **avaliação honesta**: nota geral, recomendação, nota por pergunta, lacunas e um plano de estudo. Também é possível baixar o relatório em Markdown ou imprimir em PDF.
 
-Roda na sua máquina. Você escolhe o "cérebro": um modelo **local e gratuito** (Ollama)
-ou **a sua própria chave de API** (Anthropic, OpenAI, Groq, OpenRouter, Gemini...).
+Roda **100% na sua máquina**. O "cérebro" é configurável: um modelo **local e gratuito** (Ollama) ou **a sua própria chave de API** (Anthropic, OpenAI, Groq, OpenRouter, Gemini, LM Studio…).
 
-## Como funciona
+---
 
-```
- microfone ──► VAD no navegador ──► faster-whisper (STT) ──► LLM recrutador ──► Kokoro (TTS) ──► alto-falante
-                (detecta fim da fala)   termos do currículo       decide: próxima,         voz neural local
-                                        ajudam a transcrição      aprofundar ou repetir
-```
+## Para que serve
 
-1. **Preparação** — o LLM lê o currículo e a vaga e monta um roteiro com N perguntas
-   (padrão 17), calibradas pela senioridade, com os pontos-chave esperados de cada uma.
-2. **Entrevista** — turno a turno. A recrutadora não dá feedback durante a conversa, como
-   numa entrevista real. Se a resposta for vaga, ela pode aprofundar (limite configurável).
-3. **Avaliação** — o LLM revisa a transcrição inteira contra os pontos esperados e gera o
-   relatório. Dá para baixar em Markdown ou imprimir em PDF.
+- Treinar para entrevistas técnicas antes de uma vaga real.
+- Receber feedback calibrado (sem inflação de nota) sobre conhecimento técnico, comunicação e lacunas.
+- Praticar respostas faladas, com transcrição por voz, simulando a pressão de uma entrevista real.
+- Gerar um roteiro de perguntas personalizado a partir do próprio currículo e da vaga.
+
+É um **protótipo inicial** (sessões em memória, sem histórico), pensado para evoluir.
+
+---
+
+## Tecnologias
+
+### Backend
+- **Python 3.10 a 3.12**
+- **FastAPI** + **Uvicorn** (API HTTP e servidor estático)
+- **Pydantic** (modelos)
+- **httpx** (chamadas aos provedores de LLM, com streaming SSE)
+- **truststore** (certificados do sistema no Windows)
+- **pypdf** e **python-docx** (leitura de currículo PDF/DOCX)
+- **NumPy** + **faster-whisper** (transcrição de voz local)
+- **kokoro** (opcional, voz neural local — traz PyTorch ~2 GB)
+
+### Frontend (sem build)
+- **HTML/CSS/JS puro** em `web/`
+- **Web APIs do navegador**: `getUserMedia` (câmera + microfone), `MediaRecorder`, `Web Audio API` (VAD/medição de volume), `SpeechSynthesis` (voz do navegador), `SpeechRecognition` (legenda ao vivo), `MediaRecorder` para captura de áudio
+
+### Voz
+- **STT (speech-to-text):** faster-whisper rodando localmente, com VAD interno e `initial_prompt` com termos técnicos do currículo/vaga para melhorar ".NET", "Kubernetes", etc.
+- **Decodificação de áudio:** PyAV (contorna incompatibilidades do PyAV novo com o faster-whisper).
+- **TTS (text-to-speech):**
+  - *browser* (padrão): voz do próprio navegador, sem instalar nada.
+  - *kokoro* (opcional): voz neural local, gera WAV 24 kHz; precisa do **eSpeak NG** no sistema.
+
+### IA / LLM
+- Dois clientes cobrem todos os provedores:
+  - `AnthropicClient` (API da Anthropic).
+  - `OpenAICompatClient` (qualquer endpoint `/chat/completions`: OpenAI, Ollama, Groq, OpenRouter, Gemini via endpoint OpenAI-compatível, LM Studio…).
+- Extração robusta de JSON de respostas (modelos locais costumam embrulhar em markdown).
+- Retentativas automáticas quando o JSON vem inválido.
+
+---
+
+## Fluxo de uso
+
+### 1. Preparação
+1. O usuário envia o currículo (PDF/DOCX/TXT/MD), informa cargo, senioridade, número de perguntas e (opcional) descrição da vaga.
+2. O LLM lê o currículo + vaga e monta um **roteiro** com N perguntas (padrão 17), calibradas pela senioridade, cada uma com pontos-chave esperados e uma lista de vocabulário técnico (ajuda a transcrição).
+3. A interface mostra o progresso da geração em tempo real.
+
+### 2. Entrevista
+- Tela estilo chamada de vídeo: tile da recrutadora (IA) e tile do candidato (câmera própria).
+- A recrutadora fala a pergunta (TTS) e ela aparece como legenda.
+- O candidato responde falando; um **VAD no navegador** detecta ~2,5 s de silêncio e envia a resposta automaticamente.
+- O áudio é transcrito pelo **faster-whisper** no servidor; o LLM decide a próxima ação:
+  - `next`: avança para a próxima pergunta (com transição curta).
+  - `follow_up`: aprofunda (limite configurável, máx. 1 por pergunta).
+  - `clarify`: repete/reformula a pergunta (ex.: pedido de repetição ou falha de áudio).
+- A recrutadora **não dá feedback** durante a conversa (como numa entrevista real).
+- Controles: **Terminei de responder** (envia na hora), **Repetir**, **Digitar** (resposta por texto), **Encerrar** (termina e avalia o que foi respondido).
+- Legenda ao vivo da fala do candidato (Web Speech API, opcional).
+
+### 3. Avaliação
+- O LLM revisa a transcrição inteira contra os pontos esperados e gera o relatório:
+  - Nota geral (0–100) e recomendação (`Não recomendado` / `Talvez` / `Recomendado` / `Fortemente recomendado`).
+  - Resumo da impressão geral, competências com nota/comentário, pergunta a pergunta (evidência, pontos fortes, lacunas, resposta ideal), comunicação, pontos fortes e plano de melhoria.
+- É possível **baixar em Markdown** ou **imprimir em PDF**.
+
+---
+
+## Integrações
+
+### Provedores de LLM (configurável via `.env`)
+| Opção | Custo | Qualidade da avaliação | Onde conseguir |
+|---|---|---|---|
+| **Gemini** | camada gratuita | boa | chave em https://aistudio.google.com/apikey |
+| **Anthropic** | centavos por entrevista | alta | chave em https://console.anthropic.com |
+| **OpenAI** | centavos por entrevista | boa | chave em https://platform.openai.com |
+| **Ollama** | grátis, roda no PC | razoável (melhor com modelos ≥ 14B) | https://ollama.com |
+| Outros compatíveis (Groq, OpenRouter, LM Studio…) | varia | varia | endpoints OpenAI-compatíveis |
+
+A chave fica só no `.env` (nunca vai para o git). Para trocar, rode o instalador de novo ou edite o `.env`.
+
+### Voz da IA (TTS)
+- **Browser (padrão):** `SpeechSynthesis` do navegador, sem instalar nada.
+- **Kokoro (opcional, ~2 GB):** voz neural local via servidor (`/api/speak`), gera WAV. Requer `requirements-voice.txt` e **eSpeak NG** instalado:
+  - Windows: `.msi` (x64) em https://github.com/espeak-ng/espeak-ng/releases/latest
+  - Ubuntu/Debian: `sudo apt install espeak-ng`
+  - macOS: `brew install espeak-ng`
+
+### Transcrição (STT)
+- **faster-whisper** local (modelos `tiny`/`base`/`small`/`medium`/`large-v3`), com suporte a GPU (CUDA) quando disponível.
+
+### Mídia
+- Câmera e microfone via `getUserMedia` (vídeo 1280×720, áudio com echo cancellation/noise suppression/AGC).
+
+---
 
 ## Instalação
 
-Você só precisa do **Python 3.10 a 3.12** ([python.org](https://www.python.org/downloads/) — no
-Windows, marque *Add python.exe to PATH*) e de uma chave de API ou do Ollama (veja abaixo).
+Você só precisa do **Python 3.10 a 3.12** ([python.org](https://www.python.org/downloads/) — no Windows, marque *Add python.exe to PATH*) e de uma chave de API ou do Ollama.
 
-Baixe o projeto (botão **Code → Download ZIP** no GitHub, ou `git clone`) e, dentro da pasta, rode:
+Baixe o projeto e, dentro da pasta, rode:
 
-**Windows** (PowerShell):
+**Windows (PowerShell):**
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
@@ -41,44 +120,17 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 bash install.sh
 ```
 
-O instalador cria o ambiente Python, instala as dependências, pergunta qual IA você quer usar
-e pede a chave. No fim, oferece iniciar o app, que abre sozinho no navegador.
+O instalador cria o ambiente Python, instala as dependências, pergunta qual IA usar e pede a chave. No fim, oferece iniciar o app, que abre sozinho no navegador.
 
 Para usar de novo depois:
-
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\start.ps1    # Windows
+powershell -ExecutionPolicy Bypass -File .\start.ps1   # Windows
 ```
 ```bash
-bash start.sh                                            # Linux / macOS
+bash start.sh                                           # Linux / macOS
 ```
 
-### Qual IA escolher
-
-| Opção | Custo | Qualidade da avaliação | Onde conseguir |
-|---|---|---|---|
-| **Gemini** | camada gratuita | boa | chave em https://aistudio.google.com/apikey |
-| **Anthropic** | centavos por entrevista | alta | chave em https://console.anthropic.com (cobrança separada da assinatura do app Claude) |
-| **OpenAI** | centavos por entrevista | boa | chave em https://platform.openai.com |
-| **Ollama** | grátis, roda no seu PC | razoável (melhor com modelos ≥ 14B) | https://ollama.com |
-
-> Sua chave fica só no arquivo `.env`, na sua máquina, e nunca vai para o git.
-> Para trocar de IA depois, rode o instalador de novo ou edite o `.env`.
-
-### Voz da IA
-
-Por padrão a recrutadora usa a **voz do navegador** — funciona sem instalar nada.
-Para uma voz neural mais natural (**Kokoro**, ~2 GB), responda *sim* quando o instalador
-perguntar. Ela também precisa do **eSpeak NG** no sistema:
-
-- **Windows:** baixe o `.msi` (x64) na seção *Assets* de https://github.com/espeak-ng/espeak-ng/releases/latest e instale.
-- **Ubuntu/Debian:** `sudo apt install espeak-ng`
-- **macOS:** `brew install espeak-ng`
-
-Depois, deixe `TTS_ENGINE=kokoro` no `.env` (o instalador já faz isso se encontrar o eSpeak NG).
-
 ### Instalação manual
-
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
@@ -88,16 +140,16 @@ cp .env.example .env                    # edite o .env com sua IA e chave
 python run.py
 ```
 
-Na primeira execução, o modelo de transcrição (~500 MB) é baixado; o botão de entrar
-fica bloqueado até ele carregar.
+Na primeira execução, o modelo de transcrição (~500 MB) é baixado; o botão de entrar fica bloqueado até ele carregar.
 
 ### Durante a entrevista
-
 - Responda falando. Depois de ~2,5 s de silêncio, a resposta é enviada automaticamente.
 - **Terminei de responder** envia na hora. **Repetir** repete a última fala.
 - **Digitar** permite responder por texto (útil para testar sem microfone).
 - **Encerrar** termina antes e avalia só o que foi respondido.
 - Use fone de ouvido para evitar eco.
+
+---
 
 ## Configuração
 
@@ -108,6 +160,10 @@ Tudo no `.env` — veja os comentários em [`.env.example`](.env.example). Os ma
 - `STT_MODEL` — `small` em CPU; `medium` ou `large-v3` com GPU para transcrever melhor.
 - `INTERVIEW_LANG=en` — entrevista em inglês (com Kokoro, use `TTS_VOICE=af_heart`).
 - `LIVE_CAPTIONS=false` — desliga a legenda ao vivo da sua fala.
+- `LLM_TURN_MODEL` / `TURN_TIMEOUT` — modelo mais rápido e prazo para decidir aprofundamentos.
+- `LLM_REASONING_EFFORT` — esforço de raciocínio para modelos que "pensam".
+
+---
 
 ## Estrutura
 
@@ -123,21 +179,26 @@ app/
 web/             interface (HTML/CSS/JS puro, sem build)
 ```
 
+---
+
 ## Limitações conhecidas
 
 - Sessões ficam em memória: reiniciar o servidor perde a entrevista em andamento.
 - PDF escaneado (imagem) não é lido; exporte o currículo como texto/DOCX.
-- Modelos locais pequenos (≤ 8B) às vezes geram notas infladas ou JSON quebrado — o app
-  tenta de novo automaticamente, mas a avaliação é mais confiável com modelos maiores.
+- Modelos locais pequenos (≤ 8B) às vezes geram notas infladas ou JSON quebrado — o app tenta de novo automaticamente, mas a avaliação é mais confiável com modelos maiores.
 - A avaliação é uma simulação para treino, não substitui feedback de um entrevistador humano.
+
+---
 
 ## Roadmap
 
 - [ ] Histórico de entrevistas e evolução entre simulações
-- [ ] Rubricas por senioridade e trilhas por stack (.NET, Java, front-end, dados...)
+- [ ] Rubricas por senioridade e trilhas por stack (.NET, Java, front-end, dados…)
 - [ ] Perguntas comportamentais (STAR)
 - [ ] Streaming do TTS frase a frase para reduzir latência
 - [ ] Modo live coding
+
+---
 
 ## Licença
 

@@ -52,6 +52,10 @@ class Settings:
     # Esforço de raciocínio para modelos que "pensam" (Gemini, o-series...):
     # none | low | medium | high. Vazio = padrão do provedor. Só para LLM_PROVIDER=openai/ollama.
     llm_reasoning_effort: str = _env("LLM_REASONING_EFFORT", "")
+    # Modelo opcional (mais rápido) só para decidir aprofundamentos entre perguntas.
+    llm_turn_model: str = _env("LLM_TURN_MODEL", "")
+    # Prazo para essa decisão; estourou, a entrevista segue para a próxima pergunta.
+    turn_timeout: float = float(_env("TURN_TIMEOUT", "8"))
 
     # Entrevista
     interview_lang: str = _env("INTERVIEW_LANG", "pt-BR")  # pt-BR | en

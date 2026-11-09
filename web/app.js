@@ -5,9 +5,9 @@ const $ = (id) => document.getElementById(id);
 
 // Ajustes de detecção de voz (VAD)
 const VAD = {
-  silenceMs: 2600,        // silêncio após a fala que encerra a resposta
-  minSpeechMs: 400,       // fala mínima para considerar que começou a responder
-  calibrateMs: 600,       // mede o ruído ambiente no início de cada escuta
+  silenceMs: 2000,        // silêncio após a fala que encerra a resposta (reduzido p/ mais agilidade)
+  minSpeechMs: 300,       // fala mínima para considerar que começou a responder
+  calibrateMs: 400,       // mede o ruído ambiente no início de cada escuta
   minThreshold: 0.012,
   maxAnswerMs: 4 * 60 * 1000,
 };

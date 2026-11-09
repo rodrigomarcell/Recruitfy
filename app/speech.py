@@ -78,7 +78,7 @@ def transcribe(audio_bytes: bytes, suffix: str = ".webm", vocabulary: str = "") 
             audio,
             language=lang,
             vad_filter=True,
-            beam_size=5,
+            beam_size=3,  # reduzido para transcrição mais rápida
             initial_prompt=vocabulary[:800] or None,
         )
         return " ".join(s.text.strip() for s in segments).strip()
