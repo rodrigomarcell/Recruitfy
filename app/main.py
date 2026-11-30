@@ -145,7 +145,7 @@ async def answer(sid: str, audio: UploadFile | None = File(None), text: str = Fo
                 log.exception("falha na transcrição")
                 raise HTTPException(500, f"Falha na transcrição: {e}")
     t1 = time.perf_counter()
-    print(f"[turno {s.current + 1}] transcrição em {t1 - t0:.1f}s: {transcript[:80]!r}", flush=True)
+    print(f"[turno {s.current + 1}] transcrição em {t1 - t0:.1f}s", flush=True)
     turn_llm = build_llm(settings.llm_turn_model) if settings.llm_turn_model else _llm()
     result = await interview.handle_answer(turn_llm, s, transcript)
     t2 = time.perf_counter()

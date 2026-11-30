@@ -2,7 +2,7 @@
 
 Simulador de **entrevista técnica por voz com IA**. O candidato envia o currículo, informa o cargo pretendido e uma recrutadora de IA conduz a entrevista numa tela estilo chamada de vídeo — com perguntas faladas, legendas ao vivo e aprofundamentos quando a resposta fica rasa. No final, recebe uma **avaliação honesta**: nota geral, recomendação, nota por pergunta, lacunas e um plano de estudo. Também é possível baixar o relatório em Markdown ou imprimir em PDF.
 
-Roda **100% na sua máquina**. O "cérebro" é configurável: um modelo **local e gratuito** (Ollama) ou **a sua própria chave de API** (Anthropic, OpenAI, Groq, OpenRouter, Gemini, LM Studio…).
+O servidor e a transcrição com Whisper rodam na sua máquina. Você pode usar um modelo local com Ollama ou LM Studio, ou conectar um provedor de IA com sua própria chave de API.
 
 ---
 
@@ -162,6 +162,15 @@ Tudo no `.env` — veja os comentários em [`.env.example`](.env.example). Os ma
 - `LIVE_CAPTIONS=false` — desliga a legenda ao vivo da sua fala.
 - `LLM_TURN_MODEL` / `TURN_TIMEOUT` — modelo mais rápido e prazo para decidir aprofundamentos.
 - `LLM_REASONING_EFFORT` — esforço de raciocínio para modelos que "pensam".
+
+---
+
+## Privacidade
+
+- O aplicativo inicia em `127.0.0.1`. As sessões ficam na memória e são descartadas ao reiniciar o servidor. Relatórios exportados ficam onde você os salvar.
+- Com um provedor de IA na nuvem, o texto extraído do currículo, a descrição da vaga e as respostas transcritas são enviados ao provedor para gerar perguntas e feedback. Para testar, você pode usar um currículo fictício.
+- O Whisper transcreve o áudio localmente. As legendas ao vivo podem enviar áudio ao serviço de reconhecimento do navegador. Configure `LIVE_CAPTIONS=false` para desativá-las.
+- Guarde sua chave de API no `.env` local. O repositório inclui o `.env.example` com os campos de chave em branco.
 
 ---
 
